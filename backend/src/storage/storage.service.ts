@@ -1,41 +1,124 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
 @Injectable()
 export class StorageService {
-  private s3: S3Client
+  private supabase: SupabaseClient
   private bucket: string
+  private readonly logger = new Logger(StorageService.name)
 
   constructor(private config: ConfigService) {
-    this.s3 = new S3Client({
-      region: this.config.get('AWS_REGION', 'ap-south-1'),
-      credentials: {
-        accessKeyId: this.config.get('AWS_ACCESS_KEY_ID')!,
-        secretAccessKey: this.config.get('AWS_SECRET_ACCESS_KEY')!,
-      },
-    })
-    this.bucket = this.config.get('AWS_S3_BUCKET', 'invoker-documents')
+    this.supabase = createClient(
+      this.config.get('SUPABASE_URL')!,
+      this.config.get('SUPABASE_SERVICE_KEY')!,
+      {
+        auth: { persistSession: false }
+      }
+    )
+    this.bucket = this.config.get('SUPABASE_STORAGE_BUCKET', 'invoker-documents')
   }
 
-  async uploadBuffer(key: string, buffer: Buffer, contentType: string): Promise<string> {
-    await this.s3.send(new PutObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-      Body: buffer,
-      ContentType: contentType,
-      ACL: 'private',
-    }))
-    return `https://${this.bucket}.s3.${this.config.get('AWS_REGION')}.amazonaws.com/${key}`
+  /**
+   * Upload file to Supabase Storage
+   * Path pattern: company_id/document_type/filename.pdf
+   * Example: abc-123/invoices/invoice-001.pdf
+   */
+  async uploadFile(
+    companyId: string,
+    documentType: string,
+    filename: string,
+    buffer: Buffer,
+    contentType: string
+  ): Promise<{ path: string; publicUrl: string }> {
+    const path = `${companyId}/${documentType}/${filename}`
+
+    const { data, error } = await this.supabase.storage
+      .from(this.bucket)
+      .upload(path, buffer, {
+        contentType,
+        upsert: true,
+      })
+
+    if (error) {
+      this.logger.error(`Upload failed: ${error.message}`)
+      throw new Error(`Storage upload failed: ${error.message}`)
+    }
+
+    const { data: urlData } = this.supabase.storage
+      .from(this.bucket)
+      .getPublicUrl(path)
+
+    return {
+      path: data.path,
+      publicUrl: urlData.publicUrl,
+    }
   }
 
-  async getSignedDownloadUrl(key: string, expiresIn = 3600): Promise<string> {
-    const command = new GetObjectCommand({ Bucket: this.bucket, Key: key })
-    return getSignedUrl(this.s3, command, { expiresIn })
+  /**
+   * Download file from Supabase Storage
+   */
+  async downloadFile(path: string): Promise<Buffer> {
+    const { data, error } = await this.supabase.storage
+      .from(this.bucket)
+      .download(path)
+
+    if (error) {
+      this.logger.error(`Download failed: ${error.message}`)
+      throw new Error(`Storage download failed: ${error.message}`)
+    }
+
+    const arrayBuffer = await data.arrayBuffer()
+    return Buffer.from(arrayBuffer)
   }
 
-  async delete(key: string): Promise<void> {
-    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }))
+  /**
+   * Get signed URL for temporary access (expires in 1 hour by default)
+   */
+  async getSignedUrl(path: string, expiresIn = 3600): Promise<string> {
+    const { data, error } = await this.supabase.storage
+      .from(this.bucket)
+      .createSignedUrl(path, expiresIn)
+
+    if (error) {
+      this.logger.error(`Signed URL failed: ${error.message}`)
+      throw new Error(`Failed to create signed URL: ${error.message}`)
+    }
+
+    return data.signedUrl
+  }
+
+  /**
+   * Delete file from Supabase Storage
+   */
+  async delete(path: string): Promise<void> {
+    const { error } = await this.supabase.storage
+      .from(this.bucket)
+      .remove([path])
+
+    if (error) {
+      this.logger.error(`Delete failed: ${error.message}`)
+      throw new Error(`Storage delete failed: ${error.message}`)
+    }
+  }
+
+  /**
+   * List files in a company directory
+   */
+  async listFiles(companyId: string, documentType?: string): Promise<string[]> {
+    const prefix = documentType 
+      ? `${companyId}/${documentType}/`
+      : `${companyId}/`
+
+    const { data, error } = await this.supabase.storage
+      .from(this.bucket)
+      .list(prefix)
+
+    if (error) {
+      this.logger.error(`List failed: ${error.message}`)
+      throw new Error(`Storage list failed: ${error.message}`)
+    }
+
+    return data.map((file) => `${prefix}${file.name}`)
   }
 }

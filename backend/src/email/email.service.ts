@@ -1,93 +1,170 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses'
-import { StorageService } from '../storage/storage.service'
+import * as nodemailer from 'nodemailer'
+import * as handlebars from 'handlebars'
+
+interface EmailTemplate {
+  subject: string
+  html: string
+}
 
 @Injectable()
 export class EmailService {
-  private ses: SESClient
+  private transporter: nodemailer.Transporter
+  private readonly logger = new Logger(EmailService.name)
   private fromEmail: string
-  private fromName: string
 
-  constructor(private config: ConfigService, private storage: StorageService) {
-    this.ses = new SESClient({
-      region: this.config.get('AWS_REGION', 'ap-south-1'),
-      credentials: {
-        accessKeyId: this.config.get('AWS_ACCESS_KEY_ID')!,
-        secretAccessKey: this.config.get('AWS_SECRET_ACCESS_KEY')!,
+  constructor(private config: ConfigService) {
+    // Configure SMTP (Resend, SendGrid, or any SMTP provider)
+    this.transporter = nodemailer.createTransport({
+      host: this.config.get('SMTP_HOST', 'smtp.resend.com'),
+      port: parseInt(this.config.get('SMTP_PORT', '587')),
+      secure: false,
+      auth: {
+        user: this.config.get('SMTP_USER', 'resend'),
+        pass: this.config.get('SMTP_PASSWORD')!,
       },
     })
-    this.fromEmail = this.config.get('AWS_SES_FROM_EMAIL', 'noreply@invoker.app')
-    this.fromName = this.config.get('AWS_SES_FROM_NAME', 'Invoker')
+
+    this.fromEmail = this.config.get('FROM_EMAIL', 'noreply@invoker.app')
   }
 
-  async sendInvoiceEmail(to: string, invoice: any, pdfUrl?: string) {
-    const attachments = pdfUrl ? [{ filename: `${invoice.invoiceNumber}.pdf`, url: pdfUrl }] : []
-    return this.sendEmail({
+  /**
+   * Send email using template
+   */
+  async sendEmail(options: {
+    to: string | string[]
+    subject: string
+    template: string
+    context: Record<string, any>
+  }): Promise<void> {
+    const { to, subject, template, context } = options
+
+    const compiledTemplate = handlebars.compile(template)
+    const html = compiledTemplate(context)
+
+    try {
+      await this.transporter.sendMail({
+        from: this.fromEmail,
+        to: Array.isArray(to) ? to.join(',') : to,
+        subject,
+        html,
+      })
+
+      this.logger.log(`Email sent to ${to}`)
+    } catch (error) {
+      this.logger.error(`Failed to send email: ${error.message}`)
+      throw new Error(`Email delivery failed: ${error.message}`)
+    }
+  }
+
+  /**
+   * Send invoice email to client
+   */
+  async sendInvoiceEmail(to: string, invoiceData: {
+    invoiceNumber: string
+    clientName: string
+    amount: string
+    dueDate: string
+    companyName: string
+    downloadUrl: string
+  }): Promise<void> {
+    const template = `
+      <h2>Invoice from {{companyName}}</h2>
+      <p>Dear {{clientName}},</p>
+      <p>Please find your invoice details below:</p>
+      <ul>
+        <li><strong>Invoice Number:</strong> {{invoiceNumber}}</li>
+        <li><strong>Amount:</strong> {{amount}}</li>
+        <li><strong>Due Date:</strong> {{dueDate}}</li>
+      </ul>
+      <p><a href="{{downloadUrl}}" style="padding:10px 20px;background:#8B5CF6;color:white;text-decoration:none;border-radius:5px;">Download Invoice</a></p>
+      <p>Thank you for your business!</p>
+    `
+
+    await this.sendEmail({
       to,
-      subject: `Invoice ${invoice.invoiceNumber} from ${invoice.company?.name}`,
-      html: this.invoiceTemplate(invoice),
-      attachments,
+      subject: `Invoice ${invoiceData.invoiceNumber} from ${invoiceData.companyName}`,
+      template,
+      context: invoiceData,
     })
   }
 
-  async sendCertificateEmail(to: string, certificate: any, pdfUrl?: string) {
-    return this.sendEmail({
+  /**
+   * Send certificate email
+   */
+  async sendCertificateEmail(to: string, certData: {
+    recipientName: string
+    certificateTitle: string
+    companyName: string
+    issueDate: string
+    downloadUrl: string
+  }): Promise<void> {
+    const template = `
+      <h2>Congratulations {{recipientName}}!</h2>
+      <p>You have been awarded a certificate from {{companyName}}.</p>
+      <ul>
+        <li><strong>Certificate:</strong> {{certificateTitle}}</li>
+        <li><strong>Issued On:</strong> {{issueDate}}</li>
+      </ul>
+      <p><a href="{{downloadUrl}}" style="padding:10px 20px;background:#8B5CF6;color:white;text-decoration:none;border-radius:5px;">Download Certificate</a></p>
+    `
+
+    await this.sendEmail({
       to,
-      subject: `Certificate ${certificate.certificateNumber} from ${certificate.company?.name}`,
-      html: this.certificateTemplate(certificate),
-      attachments: pdfUrl ? [{ filename: `${certificate.certificateNumber}.pdf`, url: pdfUrl }] : [],
+      subject: `Your Certificate from ${certData.companyName}`,
+      template,
+      context: certData,
     })
   }
 
-  private async sendEmail(data: { to: string; subject: string; html: string; attachments?: any[] }) {
-    const command = new SendEmailCommand({
-      Source: `${this.fromName} <${this.fromEmail}>`,
-      Destination: { ToAddresses: [data.to] },
-      Message: {
-        Subject: { Data: data.subject },
-        Body: { Html: { Data: data.html } },
-      },
+  /**
+   * Send report email
+   */
+  async sendReportEmail(to: string, reportData: {
+    reportTitle: string
+    companyName: string
+    period: string
+    downloadUrl: string
+  }): Promise<void> {
+    const template = `
+      <h2>Report from {{companyName}}</h2>
+      <p>Your requested report is now available:</p>
+      <ul>
+        <li><strong>Report:</strong> {{reportTitle}}</li>
+        <li><strong>Period:</strong> {{period}}</li>
+      </ul>
+      <p><a href="{{downloadUrl}}" style="padding:10px 20px;background:#8B5CF6;color:white;text-decoration:none;border-radius:5px;">Download Report</a></p>
+    `
+
+    await this.sendEmail({
+      to,
+      subject: `Report: ${reportData.reportTitle}`,
+      template,
+      context: reportData,
     })
-    return this.ses.send(command)
   }
 
-  private invoiceTemplate(invoice: any) {
-    return `
-    <div style="max-width:600px;margin:0 auto;font-family:Inter,system-ui,sans-serif;color:#1E1E2E">
-      <div style="background:linear-gradient(135deg,#8B5CF6,#EC4899);padding:30px;text-align:center;color:white;border-radius:12px 12px 0 0">
-        <h1 style="margin:0;font-size:24px">${invoice.company?.name || 'Your Company'}</h1>
-        <p style="margin:8px 0 0;opacity:0.9;font-size:14px">Invoice ${invoice.invoiceNumber}</p>
-      </div>
-      <div style="padding:30px;background:#fff;border:1px solid #E8E0D5;border-top:none">
-        <p style="color:#6B6B7B;font-size:14px">Dear ${invoice.clientName},</p>
-        <p style="color:#4a4a5a;font-size:14px;line-height:1.6">Please find your invoice attached. The total amount due is <strong style="color:#8B5CF6">${invoice.total.toLocaleString()} ${invoice.company?.currency || 'BDT'}</strong>.</p>
-        <div style="background:#FAF6F1;padding:16px;border-radius:12px;margin:20px 0">
-          <p style="margin:0;font-size:13px;color:#6B6B7B"><strong>Status:</strong> <span style="text-transform:uppercase">${invoice.status}</span></p>
-          <p style="margin:8px 0 0;font-size:13px;color:#6B6B7B"><strong>Date:</strong> ${new Date(invoice.createdAt).toLocaleDateString()}</p>
-        </div>
-        <a href="https://invoker.app/pay/${invoice.id}" style="display:inline-block;background:linear-gradient(135deg,#8B5CF6,#EC4899);color:white;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px">Pay Now</a>
-        <p style="color:#9B9BAB;font-size:12px;margin-top:24px">If you have any questions, please contact us at ${invoice.company?.email || 'support@invoker.app'}</p>
-      </div>
-      <div style="padding:20px;text-align:center;color:#9B9BAB;font-size:11px">
-        <p>Generated by Invoker • ${new Date().getFullYear()}</p>
-      </div>
-    </div>`
-  }
+  /**
+   * Send welcome email to new user
+   */
+  async sendWelcomeEmail(to: string, userData: {
+    name: string
+    companyName: string
+    loginUrl: string
+  }): Promise<void> {
+    const template = `
+      <h2>Welcome to Invoker, {{name}}!</h2>
+      <p>You have been added to {{companyName}} on Invoker.</p>
+      <p>Invoker is your all-in-one tool for creating invoices, reports, and certificates.</p>
+      <p><a href="{{loginUrl}}" style="padding:10px 20px;background:#8B5CF6;color:white;text-decoration:none;border-radius:5px;">Get Started</a></p>
+    `
 
-  private certificateTemplate(cert: any) {
-    return `
-    <div style="max-width:600px;margin:0 auto;font-family:Inter,system-ui,sans-serif;color:#1E1E2E">
-      <div style="background:linear-gradient(135deg,#D4AF37,#F4D03F);padding:30px;text-align:center;color:white;border-radius:12px 12px 0 0">
-        <h1 style="margin:0;font-size:24px">${cert.company?.name || 'Your Organization'}</h1>
-        <p style="margin:8px 0 0;opacity:0.9;font-size:14px">Certificate ${cert.certificateNumber}</p>
-      </div>
-      <div style="padding:30px;background:#fff;border:1px solid #E8E0D5;border-top:none;text-align:center">
-        <p style="color:#6B6B7B;font-size:14px">Certificate for</p>
-        <h2 style="color:#8B5CF6;font-size:22px;margin:8px 0">${cert.recipientName}</h2>
-        <p style="color:#4a4a5a;font-size:14px;line-height:1.6">${cert.bodyText.slice(0, 200)}...</p>
-        <p style="color:#9B9BAB;font-size:12px;margin-top:20px">Issued on ${new Date(cert.issuedDate).toLocaleDateString()}</p>
-      </div>
-    </div>`
+    await this.sendEmail({
+      to,
+      subject: `Welcome to Invoker - ${userData.companyName}`,
+      template,
+      context: userData,
+    })
   }
 }
