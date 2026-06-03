@@ -10,26 +10,26 @@ export class CompaniesController {
 
   @Get('me')
   async me(@Request() req: ExpressRequest) {
-    return this.service.findOne((req.user as any).companyId)
+    return this.service.findById((req.user as any).companyId, req.user)
   }
 
   @Patch(':id')
   async update(@Param('id') id: string, @Body() data: any, @Request() req: ExpressRequest) {
-    return this.service.update(id, data, (req.user as any).companyId)
+    return this.service.update(id, data, req.user)
   }
 
   @Post(':id/branches')
   async createBranch(@Param('id') id: string, @Body() data: any, @Request() req: ExpressRequest) {
-    return this.service.createBranch(id, data, (req.user as any).companyId)
+    return this.service.createBranch(id, data, req.user)
   }
 
   @Get(':id/settings')
   async getSettings(@Param('id') id: string, @Request() req: ExpressRequest) {
-    return this.service.getSettings(id, (req.user as any).companyId)
+    return this.service.getSettings(id, req.user)
   }
 
   @Patch(':id/settings')
   async updateSettings(@Param('id') id: string, @Body() data: any, @Request() req: ExpressRequest) {
-    return this.service.updateSettings(id, data, (req.user as any).companyId)
+    return this.service.updateSettings(id, data, req.user)
   }
 }

@@ -10,31 +10,31 @@ export class ReportsController {
 
   @Get()
   async findAll(@Request() req: ExpressRequest) {
-    return this.service.findAll((req.user as any).companyId)
+    return this.service.findAll((req.user as any).companyId, req.user)
   }
 
   @Get(':id')
   async findOne(@Param('id') id: string, @Request() req: ExpressRequest) {
-    return this.service.findOne(id, (req.user as any).companyId)
+    return this.service.findOne(id, req.user)
   }
 
   @Post()
   async create(@Body() data: any, @Request() req: ExpressRequest) {
-    return this.service.create(data, (req.user as any).companyId, (req.user as any).id)
+    return this.service.create(data, req.user)
   }
 
   @Patch(':id')
   async update(@Param('id') id: string, @Body() data: any, @Request() req: ExpressRequest) {
-    return this.service.update(id, data, (req.user as any).companyId)
+    return this.service.update(id, data, req.user)
   }
 
   @Delete(':id')
   async delete(@Param('id') id: string, @Request() req: ExpressRequest) {
-    return this.service.delete(id, (req.user as any).companyId)
+    return this.service.delete(id, req.user)
   }
 
   @Post('financial')
   async generateFinancial(@Request() req: ExpressRequest, @Query('start') start: string, @Query('end') end: string) {
-    return this.service.generateFinancial((req.user as any).companyId, start, end)
+    return this.service.generateFinancialReport((req.user as any).companyId, new Date(start), new Date(end))
   }
 }
