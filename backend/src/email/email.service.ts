@@ -1,37 +1,28 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
+// @ts-ignore
 import * as nodemailer from 'nodemailer'
 import * as handlebars from 'handlebars'
 
-interface EmailTemplate {
-  subject: string
-  html: string
-}
-
 @Injectable()
 export class EmailService {
-  private transporter: nodemailer.Transporter
+  private transporter: any
   private readonly logger = new Logger(EmailService.name)
   private fromEmail: string
 
   constructor(private config: ConfigService) {
-    // Configure SMTP (Resend, SendGrid, or any SMTP provider)
     this.transporter = nodemailer.createTransport({
       host: this.config.get('SMTP_HOST', 'smtp.resend.com'),
       port: parseInt(this.config.get('SMTP_PORT', '587')),
       secure: false,
       auth: {
         user: this.config.get('SMTP_USER', 'resend'),
-        pass: this.config.get('SMTP_PASSWORD')!,
+        pass: this.config.get('SMTP_PASSWORD') || '',
       },
     })
-
     this.fromEmail = this.config.get('FROM_EMAIL', 'noreply@invoker.app')
   }
 
-  /**
-   * Send email using template
-   */
   async sendEmail(options: {
     to: string | string[]
     subject: string
@@ -39,7 +30,6 @@ export class EmailService {
     context: Record<string, any>
   }): Promise<void> {
     const { to, subject, template, context } = options
-
     const compiledTemplate = handlebars.compile(template)
     const html = compiledTemplate(context)
 
@@ -50,17 +40,13 @@ export class EmailService {
         subject,
         html,
       })
-
       this.logger.log(`Email sent to ${to}`)
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(`Failed to send email: ${error.message}`)
       throw new Error(`Email delivery failed: ${error.message}`)
     }
   }
 
-  /**
-   * Send invoice email to client
-   */
   async sendInvoiceEmail(to: string, invoiceData: {
     invoiceNumber: string
     clientName: string
@@ -81,7 +67,6 @@ export class EmailService {
       <p><a href="{{downloadUrl}}" style="padding:10px 20px;background:#8B5CF6;color:white;text-decoration:none;border-radius:5px;">Download Invoice</a></p>
       <p>Thank you for your business!</p>
     `
-
     await this.sendEmail({
       to,
       subject: `Invoice ${invoiceData.invoiceNumber} from ${invoiceData.companyName}`,
@@ -90,9 +75,6 @@ export class EmailService {
     })
   }
 
-  /**
-   * Send certificate email
-   */
   async sendCertificateEmail(to: string, certData: {
     recipientName: string
     certificateTitle: string
@@ -109,7 +91,6 @@ export class EmailService {
       </ul>
       <p><a href="{{downloadUrl}}" style="padding:10px 20px;background:#8B5CF6;color:white;text-decoration:none;border-radius:5px;">Download Certificate</a></p>
     `
-
     await this.sendEmail({
       to,
       subject: `Your Certificate from ${certData.companyName}`,
@@ -118,9 +99,6 @@ export class EmailService {
     })
   }
 
-  /**
-   * Send report email
-   */
   async sendReportEmail(to: string, reportData: {
     reportTitle: string
     companyName: string
@@ -136,7 +114,6 @@ export class EmailService {
       </ul>
       <p><a href="{{downloadUrl}}" style="padding:10px 20px;background:#8B5CF6;color:white;text-decoration:none;border-radius:5px;">Download Report</a></p>
     `
-
     await this.sendEmail({
       to,
       subject: `Report: ${reportData.reportTitle}`,
@@ -145,9 +122,6 @@ export class EmailService {
     })
   }
 
-  /**
-   * Send welcome email to new user
-   */
   async sendWelcomeEmail(to: string, userData: {
     name: string
     companyName: string
@@ -159,7 +133,6 @@ export class EmailService {
       <p>Invoker is your all-in-one tool for creating invoices, reports, and certificates.</p>
       <p><a href="{{loginUrl}}" style="padding:10px 20px;background:#8B5CF6;color:white;text-decoration:none;border-radius:5px;">Get Started</a></p>
     `
-
     await this.sendEmail({
       to,
       subject: `Welcome to Invoker - ${userData.companyName}`,

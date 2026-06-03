@@ -1,24 +1,25 @@
-import { Controller, Post, Get, Body, UseGuards, Request } from '@nestjs/common'
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger'
-import { PaymentsService } from './payments.service'
+import { Controller, Get, Post, Body, Request, UseGuards } from '@nestjs/common'
+import { Request as ExpressRequest } from 'express'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
+import { PaymentsService } from './payments.service'
 
-@ApiTags('Payments')
 @Controller('payments')
 @UseGuards(JwtAuthGuard)
-@ApiBearerAuth()
 export class PaymentsController {
-  constructor(private payments: PaymentsService) {}
+  constructor(private service: PaymentsService) {}
 
-  @Post('cash')
-  @ApiOperation({ summary: 'Record cash payment' })
-  async cash(@Body() data: { invoiceId: string; amount: number; notes?: string }) {
-    return this.payments.recordCashPayment(data.invoiceId, data.amount, data.notes)
+  @Get()
+  async findAll(@Request() req: ExpressRequest) {
+    return this.service.findAll((req.user as any).companyId)
   }
 
   @Get('stats')
-  @ApiOperation({ summary: 'Get payment statistics' })
-  async stats(@Request() req) {
-    return this.payments.getPaymentStats(req.user.companyId)
+  async stats(@Request() req: ExpressRequest) {
+    return this.service.getStats((req.user as any).companyId)
+  }
+
+  @Post()
+  async create(@Body() data: any, @Request() req: ExpressRequest) {
+    return this.service.create(data, (req.user as any).companyId)
   }
 }

@@ -1,31 +1,20 @@
-import { Controller, Post, Body, Get, Query, UseGuards, Request } from '@nestjs/common'
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger'
-import { SyncService } from './sync.service'
+import { Controller, Post, Get, Body, Request, UseGuards } from '@nestjs/common'
+import { Request as ExpressRequest } from 'express'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
+import { SyncService } from './sync.service'
 
-@ApiTags('Sync')
 @Controller('sync')
 @UseGuards(JwtAuthGuard)
-@ApiBearerAuth()
 export class SyncController {
-  constructor(private sync: SyncService) {}
+  constructor(private service: SyncService) {}
 
-  @Get('changes')
-  @ApiOperation({ summary: 'Get changes since timestamp' })
-  async changes(
-    @Request() req,
-    @Query('since') since: string,
-    @Query('types') types: string = 'all'
-  ) {
-    const entityTypes = types.split(',')
-    const sinceDate = new Date(since)
-    const data = await this.sync.getChangesSince(req.user.companyId, sinceDate, entityTypes)
-    return { since: sinceDate, data, serverTime: new Date().toISOString() }
+  @Post()
+  async sync(@Body() data: any, @Request() req: ExpressRequest) {
+    return this.service.sync(data, (req.user as any).companyId)
   }
 
-  @Post('resolve')
-  @ApiOperation({ summary: 'Resolve sync conflict' })
-  async resolve(@Body() body: { entityType: string; local: any; remote: any }) {
-    return this.sync.resolveConflict(body.entityType, body.local, body.remote)
+  @Get('status')
+  async status(@Request() req: ExpressRequest) {
+    return this.service.getStatus((req.user as any).companyId)
   }
 }

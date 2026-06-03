@@ -1,42 +1,35 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, Request } from '@nestjs/common'
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger'
-import { CertificatesService } from './certificates.service'
+import { Controller, Get, Post, Patch, Delete, Body, Param, Request, UseGuards } from '@nestjs/common'
+import { Request as ExpressRequest } from 'express'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
+import { CertificatesService } from './certificates.service'
 
-@ApiTags('Certificates')
 @Controller('certificates')
 @UseGuards(JwtAuthGuard)
-@ApiBearerAuth()
 export class CertificatesController {
   constructor(private service: CertificatesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List certificates' })
-  async findAll(@Request() req) {
-    return this.service.findAll(req.user.companyId, req.user)
+  async findAll(@Request() req: ExpressRequest) {
+    return this.service.findAll((req.user as any).companyId)
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get certificate by ID' })
-  async findOne(@Param('id') id: string, @Request() req) {
-    return this.service.findOne(id, req.user)
+  async findOne(@Param('id') id: string, @Request() req: ExpressRequest) {
+    return this.service.findOne(id, (req.user as any).companyId)
   }
 
   @Post()
-  @ApiOperation({ summary: 'Create certificate' })
-  async create(@Body() data: any, @Request() req) {
-    return this.service.create(data, req.user)
+  async create(@Body() data: any, @Request() req: ExpressRequest) {
+    return this.service.create(data, (req.user as any).companyId, (req.user as any).id)
   }
 
-  @Put(':id')
-  @ApiOperation({ summary: 'Update certificate' })
-  async update(@Param('id') id: string, @Body() data: any, @Request() req) {
-    return this.service.update(id, data, req.user)
+  @Patch(':id')
+  async update(@Param('id') id: string, @Body() data: any, @Request() req: ExpressRequest) {
+    return this.service.update(id, data, (req.user as any).companyId)
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Delete certificate' })
-  async delete(@Param('id') id: string, @Request() req) {
-    return this.service.delete(id, req.user)
+  async delete(@Param('id') id: string, @Request() req: ExpressRequest) {
+    return this.service.delete(id, (req.user as any).companyId)
   }
 }
